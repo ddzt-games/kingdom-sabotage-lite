@@ -34,6 +34,7 @@ func host_game(port: int = DEFAULT_PORT) -> String:
 	is_host = true
 	connected = true
 	match_running = false
+	Dbg.ev("net", "hosting", {"port": port, "as": nickname})
 	lobby = {1: _blank_entry(nickname)}
 	_rebalance()
 	lobby_changed.emit()
@@ -48,6 +49,7 @@ func join_game(address: String, port: int = DEFAULT_PORT) -> String:
 	is_host = false
 	connected = false
 	lobby = {}
+	Dbg.ev("net", "joining", {"addr": address, "port": port, "as": nickname})
 	return ""
 
 func leave() -> void:
@@ -66,6 +68,7 @@ func _blank_entry(who: String) -> Dictionary:
 # --- signal handlers ---------------------------------------------------------
 
 func _on_peer_connected(id: int) -> void:
+	Dbg.ev("net", "peer-connected", {"id": id, "mid_match": match_running})
 	if not multiplayer.is_server():
 		return
 	# Their name arrives with c_hello; seed a placeholder so the slot exists.
@@ -80,6 +83,7 @@ func _on_peer_connected(id: int) -> void:
 			mm.queue_join(id, lobby[id]["name"])
 
 func _on_peer_disconnected(id: int) -> void:
+	Dbg.ev("net", "peer-disconnected", {"id": id})
 	if not multiplayer.is_server():
 		return
 	lobby.erase(id)
@@ -90,15 +94,18 @@ func _on_peer_disconnected(id: int) -> void:
 
 func _on_connected_ok() -> void:
 	connected = true
+	Dbg.ev("net", "connected", {"id": multiplayer.get_unique_id()})
 	rpc_id(1, "c_hello", nickname)
 	status.emit("Connected.")
 
 func _on_connected_fail() -> void:
 	connected = false
 	multiplayer.multiplayer_peer = null
+	Dbg.ev("net", "connect-failed")
 	status.emit("Connection failed.")
 
 func _on_server_disconnected() -> void:
+	Dbg.ev("net", "host-gone")
 	kick_reason = "Host disconnected"
 	leave()
 	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
@@ -239,6 +246,8 @@ func start_match() -> void:
 		return
 	roster = build_roster()
 	match_running = true
+	Dbg.ev("net", "match-start", {"roster": roster.size(),
+		"humans": lobby.size()})
 	rpc("s_start_match", roster)
 	s_start_match(roster)
 

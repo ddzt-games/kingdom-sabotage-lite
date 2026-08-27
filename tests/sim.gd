@@ -26,6 +26,7 @@ func _ready() -> void:
 	Engine.time_scale = float(SPEEDUP)
 	Engine.max_physics_steps_per_frame = 64
 	print("=== Kingdom Sabotage Lite — headless verification ===")
+	_check_scripts()
 	_check_map()
 	_check_graph()
 	if not failures.is_empty():
@@ -34,6 +35,30 @@ func _ready() -> void:
 	_boot_match()
 
 # --- static checks -----------------------------------------------------------
+
+## Every script must parse. The headless suite only ever opens the Match scene,
+## so a parse error in the menu or lobby used to sail straight through.
+func _check_scripts() -> void:
+	var checked := 0
+	for dir in ["res://scripts", "res://tests"]:
+		var d := DirAccess.open(dir)
+		if d == null:
+			_fail("cannot open %s" % dir)
+			continue
+		for f in d.get_files():
+			if not f.ends_with(".gd"):
+				continue
+			var path := "%s/%s" % [dir, f]
+			if ResourceLoader.load(path) == null:
+				_fail("%s failed to parse" % path)
+			checked += 1
+	for scene in ["res://scenes/MainMenu.tscn", "res://scenes/Lobby.tscn",
+			"res://scenes/Match.tscn"]:
+		var ps = ResourceLoader.load(scene)
+		if ps == null or not ps.can_instantiate():
+			_fail("%s will not instantiate" % scene)
+		checked += 1
+	notes.append("scripts+scenes: %d loaded and parsed" % checked)
 
 func _fail(msg: String) -> void:
 	failures.append(msg)
@@ -49,6 +74,10 @@ func _solid_grid() -> Array:
 		for y in range(r[1], r[3] + 1):
 			for x in range(r[0], r[2] + 1):
 				grid[y][x] = false
+	for o in G.OBSTACLES:
+		for y in range(o[1], o[3] + 1):
+			for x in range(o[0], o[2] + 1):
+				grid[y][x] = true
 	return grid
 
 func _check_map() -> void:
@@ -66,7 +95,8 @@ func _check_map() -> void:
 		must_be_open.append(["waypoint %d" % i, G.WP[i]])
 	for posts in G.HOLD_POSTS:
 		for t in posts:
-			must_be_open.append(["hold post", t])
+			must_be_open.append(["hold post", [t[0], t[1]]])
+			must_be_open.append(["hold post look tile", [t[2], t[3]]])
 	for entry in must_be_open:
 		var t: Array = entry[1]
 		if t[0] < 0 or t[1] < 0 or t[0] >= G.MAP_W or t[1] >= G.MAP_H:
@@ -103,21 +133,39 @@ func _check_map() -> void:
 			_fail("%s is unreachable from the attacker spawn" % entry[0])
 	notes.append("map: %d walkable tiles reachable from T spawn" % seen.size())
 
+func _clear_line(grid: Array, a: Vector2, b: Vector2) -> bool:
+	var steps := int(a.distance_to(b) / (G.TILE * 0.25)) + 1
+	for i in range(steps + 1):
+		var p: Vector2 = a.lerp(b, float(i) / steps)
+		var tx := int(p.x / G.TILE)
+		var ty := int(p.y / G.TILE)
+		if tx < 0 or ty < 0 or tx >= G.MAP_W or ty >= G.MAP_H or grid[ty][tx]:
+			return false
+	return true
+
 func _check_graph() -> void:
 	var grid := _solid_grid()
 	# Every waypoint edge must be a clear straight line, or bots walk into walls.
 	for e in G.WP_EDGES:
-		var a := G.wp_px(e[0])
-		var b := G.wp_px(e[1])
-		var steps := int(a.distance_to(b) / (G.TILE * 0.25)) + 1
-		for i in range(steps + 1):
-			var p: Vector2 = a.lerp(b, float(i) / steps)
-			var tx := int(p.x / G.TILE)
-			var ty := int(p.y / G.TILE)
-			if tx < 0 or ty < 0 or tx >= G.MAP_W or ty >= G.MAP_H or grid[ty][tx]:
-				_fail("waypoint edge %s -> %s crosses a wall at tile (%d,%d)"
-					% [G.WP[e[0]], G.WP[e[1]], tx, ty])
-				break
+		if not _clear_line(grid, G.wp_px(e[0]), G.wp_px(e[1])):
+			_fail("waypoint edge %s -> %s crosses a wall"
+				% [G.WP[e[0]], G.WP[e[1]]])
+	# Bots walk straight at the nearest node before they start following the
+	# graph, so that first hop has to be clear too.
+	var anchors := []
+	for t in G.ATTACK_SPAWN_TILES:
+		anchors.append(["attacker spawn", t])
+	for t in G.DEFEND_SPAWN_TILES:
+		anchors.append(["defender spawn", t])
+	for posts in G.HOLD_POSTS:
+		for t in posts:
+			anchors.append(["hold post", [t[0], t[1]]])
+	for a in anchors:
+		var from: Vector2 = G.tile_px(a[1])
+		var node := G.nearest_wp(from)
+		if not _clear_line(grid, from, G.wp_px(node)):
+			_fail("%s at %s has no clear run to waypoint %d %s"
+				% [a[0], a[1], node, G.WP[node]])
 	# The graph must connect every lane start to both royals.
 	for i in G.WP.size():
 		for target in [G.WP_KING, G.WP_QUEEN]:
@@ -180,6 +228,14 @@ func _verify_match() -> void:
 			"draw" if mm.winner_team == -1 else G.TEAM_NAMES[mm.winner_team]])
 	notes.append("round outcomes: %s" % reasons)
 	notes.append("channel ticks observed: %d" % channel_ticks)
+	var kills := {"Mada": 0, "Truv": 0}
+	for line in feed_seen:
+		var t := String(line)
+		if t.find("killed") >= 0:
+			for k in kills:
+				if t.begins_with(k):
+					kills[k] += 1
+	notes.append("kills by team: %s (Mada attacks r1-5, Truv r6-10)" % kills)
 
 	if total != mm.round_num:
 		_fail("round count %d does not match wins total %d" % [mm.round_num, total])

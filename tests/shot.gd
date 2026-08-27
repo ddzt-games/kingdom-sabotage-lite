@@ -11,6 +11,7 @@ func _ready() -> void:
 		{"scene": "res://scenes/Lobby.tscn", "wait": 1.0, "out": "user://02_lobby.png"},
 		{"scene": "res://scenes/Match.tscn", "wait": 6.0, "out": "user://03_match.png"},
 		{"scene": "", "wait": 12.0, "out": "user://04_match_live.png"},
+		{"scene": "", "wait": 0.6, "out": "user://05_map_overview.png"},
 	]
 	Net.host_game(38230)
 	# Peer 1 plays as a human Sorcerer so the player HUD is exercised.
@@ -40,6 +41,17 @@ func _process(delta: float) -> void:
 	if i >= shots.size():
 		return
 	t += delta
+	# Last shot: drop out of the team so fog turns off, and frame the whole map.
+	if i == shots.size() - 1:
+		var m = get_tree().root.get_node_or_null("Match")
+		if m != null:
+			var me = m.players.get(1)
+			if me != null:
+				me.is_bot = true
+			m.clear_fog_lights()
+			m._free_cam()
+			m.spectator_cam.make_current()
+			m._spectate_index = m._spectate_candidates().size()   # overview slot
 	if t < shots[i]["wait"]:
 		return
 	await RenderingServer.frame_post_draw

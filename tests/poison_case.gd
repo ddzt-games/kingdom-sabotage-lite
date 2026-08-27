@@ -69,9 +69,7 @@ func _pacify() -> void:
 		mm.set_channel_input(p.slot_id, false)
 
 func _park_on(p, pos: Vector2) -> void:
-	p.global_position = pos
-	p.net_pos = pos
-	p.last_pos = pos
+	p.teleport(pos)
 
 func _process(delta: float) -> void:
 	if mm == null:

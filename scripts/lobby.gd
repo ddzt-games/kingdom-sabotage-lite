@@ -84,9 +84,13 @@ func _build() -> void:
 	for r in G.ROLE_NAMES.size():
 		var b := Button.new()
 		var ab: Dictionary = G.ABILITIES[r]
-		b.text = "%s — %s" % [G.ROLE_NAMES[r], ab["name"]]
-		b.custom_minimum_size = Vector2(190, 38)
+		b.text = "      %s — %s" % [G.ROLE_NAMES[r], ab["name"]]
+		b.custom_minimum_size = Vector2(200, 38)
 		b.pressed.connect(_on_pick_role.bind(r))
+		var icon := _role_icon(r, 13.0, 20.0)
+		icon.position = Vector2(10, 9)
+		icon.size = Vector2(20, 20)
+		b.add_child(icon)
 		roles.add_child(b)
 		_role_btns.append(b)
 
@@ -108,6 +112,22 @@ func _build() -> void:
 	_start.custom_minimum_size = Vector2(220, 44)
 	_start.pressed.connect(func(): Net.start_match())
 	footer.add_child(_start)
+
+## Draws the class silhouette (issue #1) so the shape is learned in the lobby,
+## before it has to be read mid-fight.
+func _role_icon(role: int, r: float, box: float, team: int = -1) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(box, box)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var col: Color = Color(0.85, 0.85, 0.88) if team < 0 else G.TEAM_COLORS[team]
+	c.draw.connect(func():
+		var mid := Vector2(box, box) * 0.5
+		var pts := PackedVector2Array()
+		for v in G.role_polygon(role, r):
+			pts.append(v + mid)
+		c.draw_colored_polygon(pts, col)
+		G.draw_role_mark(c, role, mid, r, Color(0, 0, 0, 0.5)))
+	return c
 
 func _on_pick_team(t: int) -> void:
 	Net.request_team(t)
@@ -137,6 +157,10 @@ func _refresh() -> void:
 		rows = roster
 
 	for row in rows:
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		if row["role"] >= 0:
+			line.add_child(_role_icon(row["role"], 10.0, 22.0, row["team"]))
 		var l := Label.new()
 		var role_txt: String = G.ROLE_NAMES[row["role"]] if row["role"] >= 0 else "—"
 		var tag := "  (bot)" if row["is_bot"] else ""
@@ -146,7 +170,8 @@ func _refresh() -> void:
 		l.add_theme_font_size_override("font_size", 15)
 		if row["is_bot"]:
 			l.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
-		_lists[row["team"]].add_child(l)
+		line.add_child(l)
+		_lists[row["team"]].add_child(line)
 
 	var mine: Dictionary = Net.lobby.get(me, {})
 	var my_team: int = mine.get("team", 0)

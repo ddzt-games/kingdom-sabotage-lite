@@ -7,6 +7,8 @@ enum Role { SORCERER = 0, ARCHER = 1, KNIGHT = 2, DRUID = 3 }
 enum Side { ATTACK = 0, DEFEND = 1 }
 enum Phase { NONE = 0, FREEZE = 1, LIVE = 2, ROUND_END = 3, MATCH_END = 4 }
 
+const PHASE_NAMES := ["NONE", "FREEZE", "LIVE", "REND", "MEND"]
+
 const TEAM_NAMES := ["Mada", "Truv"]
 const ROLE_NAMES := ["Sorcerer", "Archer", "Knight", "Druid"]
 const ROLE_LETTERS := ["S", "A", "K", "D"]
@@ -51,43 +53,62 @@ const L_PLAYER := 2
 
 # --- map ---------------------------------------------------------------------
 const TILE := 32
-const MAP_W := 64
-const MAP_H := 48
+const MAP_W := 72
+const MAP_H := 56
 
-## de_dust2-lite. Everything starts solid; these rects are carved out.
+## de_dust2-lite, mirrored (A west, B east) to match the spec's diagram.
+## Everything starts solid; ROOMS are carved out, then OBSTACLES are filled
+## back in to give the sites cover you can actually hold an angle behind.
 ## [x1, y1, x2, y2, kind] — inclusive tile bounds. Kind drives floor tinting.
 const ROOMS := [
-	# Site A (King) + Long lane down the west side
-	[4, 4, 19, 12, "siteA"],
-	[5, 13, 10, 22, "floor"],      # long upper
-	[6, 23, 9, 26, "floor"],       # long doors (choke)
-	[5, 27, 10, 37, "floor"],      # long lower
-	[4, 38, 17, 45, "floor"],      # T long
-	[16, 41, 21, 45, "floor"],     # T long <-> T spawn connector
-	# A short / catwalk
-	[19, 9, 24, 13, "floor"],      # A short mouth
-	[20, 14, 24, 25, "floor"],     # cat
-	# Defender spawn + A ramp + rotate
-	[20, 5, 28, 9, "floor"],       # A ramp
-	[28, 3, 41, 11, "spawn"],      # defender (CT) spawn
-	[33, 12, 37, 28, "floor"],     # rotate
-	# Mid
-	[42, 5, 49, 9, "floor"],       # CT mid
-	[47, 4, 56, 12, "floor"],      # mid top
-	[50, 13, 55, 20, "floor"],     # mid
-	[51, 21, 54, 25, "floor"],     # mid doors (choke)
-	[18, 26, 55, 30, "floor"],     # mid low artery
-	[28, 31, 33, 40, "floor"],     # T mid
-	# Site B (Queen) + tunnels
-	[46, 29, 60, 39, "siteB"],
-	[50, 36, 54, 46, "floor"],     # tunnels up
-	[44, 42, 49, 45, "floor"],     # tunnels (choke)
-	[20, 41, 43, 46, "spawn"],     # attacker (T) spawn
+	# --- Site A (King): platform up top, pit dropping down to Long
+	[5, 4, 22, 14, "siteA"],       # A main / platform
+	[5, 15, 13, 19, "siteA"],      # A pit
+	# --- Long A, down the west side
+	[5, 20, 12, 27, "floor"],      # long, site end
+	[7, 28, 10, 31, "floor"],      # long doors (choke)
+	[5, 32, 13, 40, "floor"],      # long, lower
+	[5, 41, 20, 48, "floor"],      # outside long / T long
+	[20, 45, 31, 50, "floor"],     # T long -> T spawn
+	# --- A short / goose / catwalk
+	[23, 7, 28, 13, "floor"],      # A short mouth
+	[23, 14, 26, 17, "floor"],     # goose
+	[24, 18, 28, 29, "floor"],     # catwalk
+	[28, 24, 39, 28, "floor"],     # cat -> mid
+	# --- Defender spawn + A ramp
+	[28, 5, 33, 10, "floor"],      # A ramp
+	[33, 3, 48, 12, "spawn"],      # defender (CT) spawn
+	# --- Mid, top to bottom
+	[38, 13, 45, 18, "floor"],     # CT mid
+	[39, 19, 44, 28, "floor"],     # mid
+	[40, 29, 43, 32, "floor"],     # mid doors (choke)
+	[38, 33, 45, 40, "floor"],     # T mid
+	[39, 40, 44, 45, "floor"],     # T mid -> T spawn
+	[44, 21, 49, 23, "floor"],     # mid -> B (choke)
+	# --- Site B (Queen), tunnels and the CT rotate
+	[49, 7, 55, 13, "floor"],      # B doors
+	[50, 14, 66, 27, "siteB"],     # B site
+	[54, 28, 58, 32, "floor"],     # B tunnels mouth (choke)
+	[54, 33, 58, 40, "floor"],     # tunnels ramp
+	[52, 41, 58, 48, "floor"],     # upper tunnels
+	# --- Attacker spawn
+	[30, 44, 52, 52, "spawn"],
 ]
 
-const ROYAL_TILES := [[11, 8], [57, 36]]           # King, Queen
-const ATTACK_SPAWN_TILES := [[26, 44], [30, 44], [34, 44], [38, 44]]
-const DEFEND_SPAWN_TILES := [[31, 7], [34, 7], [37, 7], [40, 7]]
+## Freestanding cover, filled back in after carving. Sites need something to
+## hold behind or they are shooting galleries.
+const OBSTACLES := [
+	[16, 5, 18, 7],                # A site boxes
+	[8, 12, 10, 13],
+	[40, 5, 42, 7],                # CT spawn crate
+	[41, 22, 42, 23],              # mid xbox
+	[54, 17, 56, 19],              # B back-plat cover
+	[61, 22, 63, 24],              # B site boxes
+]
+
+const ROYAL_TILES := [[12, 9], [58, 20]]           # King, Queen
+const ATTACK_SPAWN_TILES := [[36, 49], [40, 49], [44, 49], [48, 49]]
+const DEFEND_SPAWN_TILES := [[36, 10], [39, 10], [42, 10], [45, 10]]
 
 const COL_WALL := Color(0.10, 0.10, 0.13)
 const COL_FLOOR := Color(0.33, 0.30, 0.26)
@@ -97,40 +118,60 @@ const COL_SPAWN := Color(0.38, 0.37, 0.33)
 
 # --- bot waypoint graph ------------------------------------------------------
 ## Hand-placed nodes; every edge is a straight line that stays inside carved
-## space, so bots need no pathfinding solver — just BFS over this graph.
+## space and clear of OBSTACLES, so bots need no pathfinding solver — just BFS
+## over this graph. tests/Sim.tscn re-verifies both properties on every run.
 const WP := [
-	[26, 44], [32, 44], [40, 44],                 # 0-2   T spawn W/C/E
-	[12, 43], [7, 40], [7, 32], [7, 25], [7, 17], # 3-7   long lane
-	[8, 13], [11, 8], [16, 8],                    # 8-10  into site A / KING / site A east
-	[24, 7], [34, 7], [45, 7],                    # 11-13 A ramp / CT spawn / CT mid
-	[52, 8], [52, 16], [52, 24],                  # 14-16 mid top / mid / mid doors
-	[52, 28], [48, 28], [35, 28], [22, 28],       # 17-20 mid low E..W
-	[22, 24], [22, 15], [20, 11],                 # 21-23 cat / A short
-	[35, 20],                                     # 24    rotate
-	[31, 36], [31, 31],                           # 25-26 T mid
-	[46, 44], [52, 42], [52, 37],                 # 27-29 tunnels
-	[52, 31], [57, 36],                           # 30-31 site B north / QUEEN
+	[34, 48], [42, 48], [50, 48],                 # 0-2   T spawn W/C/E
+	[25, 47], [14, 45],                           # 3-4   T long
+	[8, 42], [8, 36], [8, 30], [8, 24],           # 5-8   long lane, doors at 7
+	[8, 18], [11, 15],                            # 9-10  A pit
+	[12, 9], [20, 9],                             # 11-12 KING / A site east
+	[25, 10], [25, 16],                           # 13-14 A short / goose
+	[26, 22], [26, 27], [34, 26],                 # 15-17 catwalk -> mid
+	[40, 26], [41, 31], [41, 36],                 # 18-20 mid low / doors / T mid
+	[40, 20], [41, 15], [44, 8],                  # 21-23 mid top / CT mid / CT spawn
+	[30, 8],                                      # 24    A ramp
+	[52, 10], [53, 16],                           # 25-26 B doors -> B site
+	[44, 22], [48, 22],                           # 27-28 mid -> B
+	[53, 20], [58, 20],                           # 29-30 B site west / QUEEN
+	[56, 30], [56, 36], [55, 44],                 # 31-33 tunnels
 ]
 
 const WP_EDGES := [
 	[0, 1], [1, 2], [0, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9],
 	[9, 10], [10, 11], [11, 12], [12, 13], [13, 14], [14, 15], [15, 16],
-	[16, 17], [17, 18], [18, 19], [19, 20], [20, 21], [21, 22], [22, 23],
-	[23, 9], [12, 24], [24, 19], [1, 25], [25, 26], [26, 19], [2, 27],
-	[27, 28], [28, 29], [29, 31], [17, 30], [30, 31], [30, 29],
+	[16, 17], [17, 18], [18, 19], [19, 20], [18, 21], [21, 22], [22, 23],
+	[23, 24], [24, 12], [23, 25], [25, 26], [26, 29], [29, 30], [21, 27],
+	[27, 28], [28, 29], [29, 31], [31, 32], [32, 33], [33, 2], [1, 20],
+	[31, 30],
 ]
 
-const WP_KING := 9
-const WP_QUEEN := 31
+const WP_KING := 11
+const WP_QUEEN := 30
 ## Lane variety: attackers route through one of these before reaching the royal.
 const LANES := [
-	[6, WP_KING],    # long
-	[21, WP_KING],   # A short / cat
-	[28, WP_QUEEN],  # tunnels
-	[17, WP_QUEEN],  # mid low
+	[7, WP_KING],    # Long A, through the doors
+	[15, WP_KING],   # catwalk -> A short
+	[32, WP_QUEEN],  # tunnels
+	[19, WP_QUEEN],  # mid, through mid doors
 ]
-## Defender hold posts, two per royal.
-const HOLD_POSTS := [[[14, 9], [9, 11]], [[55, 33], [57, 39]]]
+## Defender hold posts, two per royal: [x, y, look_x, look_y]. The look tile
+## matters as much as the post — with a 110 degree cone, a bot anchored facing
+## the wrong way is simply not defending.
+const HOLD_POSTS := [
+	[[16, 11, 21, 9], [10, 16, 8, 19]],      # King: watch A short / watch Long
+	[[55, 23, 56, 29], [51, 19, 48, 22]],    # Queen: watch tunnels / watch mid
+]
+
+# --- vision (issue #4) -------------------------------------------------------
+## Eyesight, not LoL fog: a cone where you are aiming plus a small bubble so
+## nobody can stand on your back unseen. Walls block. Shared across the team.
+const VISION_RANGE := 460.0
+const VISION_HALF_ANGLE := 55.0      # degrees, so a 110 degree cone
+const VISION_BUBBLE := 110.0
+## Unseen terrain is dimmed, not blacked out — you already know the map, the
+## secret is where people are. Pitch black just makes it unreadable.
+const FOG_DARKNESS := Color(0.52, 0.50, 0.58)
 
 var _adj := {}
 
@@ -219,6 +260,43 @@ func nearest_wp(pos: Vector2) -> int:
 			best_d = d
 			best = i
 	return best
+
+## Distinct silhouette per class (issue #1) so role reads at a glance without a
+## letter. Deliberately axis-aligned — the separate facing nub carries direction,
+## so the shapes stay comparable no matter which way someone is looking.
+func role_polygon(role: int, r: float) -> PackedVector2Array:
+	match role:
+		Role.SORCERER:                  # diamond
+			return PackedVector2Array([Vector2(0, -r * 1.2), Vector2(r * 0.86, 0),
+				Vector2(0, r * 1.2), Vector2(-r * 0.86, 0)])
+		Role.ARCHER:                    # arrowhead
+			return PackedVector2Array([Vector2(0, -r * 1.3), Vector2(r * 0.98, r * 0.82),
+				Vector2(0, r * 0.42), Vector2(-r * 0.98, r * 0.82)])
+		Role.KNIGHT:                    # blocky square
+			var s := r * 0.94
+			return PackedVector2Array([Vector2(-s, -s), Vector2(s, -s),
+				Vector2(s, s), Vector2(-s, s)])
+		_:                              # Druid: round
+			var pts := PackedVector2Array()
+			for i in 18:
+				pts.append(Vector2.from_angle(TAU * i / 18.0) * r)
+			return pts
+
+## Small interior mark, drawn on top of the silhouette to widen the gap between
+## the diamond and the square at small sizes.
+func draw_role_mark(ci: CanvasItem, role: int, at: Vector2, r: float, col: Color) -> void:
+	match role:
+		Role.SORCERER:
+			ci.draw_circle(at, r * 0.28, col)
+		Role.KNIGHT:
+			ci.draw_line(at + Vector2(-r * 0.55, 0), at + Vector2(r * 0.55, 0), col, r * 0.26)
+		Role.DRUID:
+			ci.draw_arc(at, r * 0.45, 0, TAU, 14, col, r * 0.16)
+		_:
+			pass
+
+func phase_name(p: int) -> String:
+	return PHASE_NAMES[p] if p >= 0 and p < PHASE_NAMES.size() else "?%d" % p
 
 func fmt_time(t: float) -> String:
 	var s := int(ceil(max(0.0, t)))

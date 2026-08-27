@@ -21,6 +21,11 @@ func _carve() -> void:
 		for y in range(max(0, r[1]), min(G.MAP_H, r[3] + 1)):
 			for x in range(max(0, r[0]), min(G.MAP_W, r[2] + 1)):
 				solid[y][x] = false
+	# Cover goes back in after the carve, so sites have something to hold.
+	for o in G.OBSTACLES:
+		for y in range(max(0, o[1]), min(G.MAP_H, o[3] + 1)):
+			for x in range(max(0, o[0]), min(G.MAP_W, o[2] + 1)):
+				solid[y][x] = true
 	# Hard border so nothing can leave the play area.
 	for x in G.MAP_W:
 		solid[0][x] = true
@@ -66,6 +71,18 @@ func _build_collision() -> void:
 			shape.position = Vector2((x + w * 0.5) * G.TILE, (y + h * 0.5) * G.TILE)
 			body.add_child(shape)
 
+			# Same rect doubles as a shadow caster for the fog lights (issue #4).
+			var occ := LightOccluder2D.new()
+			var poly := OccluderPolygon2D.new()
+			poly.polygon = PackedVector2Array([
+				Vector2(x, y) * G.TILE,
+				Vector2(x + w, y) * G.TILE,
+				Vector2(x + w, y + h) * G.TILE,
+				Vector2(x, y + h) * G.TILE,
+			])
+			occ.occluder = poly
+			add_child(occ)
+
 func _row_free(used: Array, x: int, y: int, w: int) -> bool:
 	for xx in range(x, x + w):
 		if not solid[y][xx] or used[y][xx]:
@@ -73,6 +90,13 @@ func _row_free(used: Array, x: int, y: int, w: int) -> bool:
 	return true
 
 func _draw() -> void:
+	# ~220 primitives in one CanvasItem. Cheap if it runs once; ruinous if
+	# something is quietly requesting a redraw every frame — hence the timer.
+	var t0 := Time.get_ticks_usec()
+	_paint()
+	Dbg.add_us("map-draw", Time.get_ticks_usec() - t0)
+
+func _paint() -> void:
 	draw_rect(Rect2(Vector2.ZERO, G.map_px_size()), G.COL_WALL)
 	# Floors first, then tinted zones on top so overlaps read correctly.
 	for pass_kind in ["floor", "spawn", "siteA", "siteB"]:
@@ -83,6 +107,12 @@ func _draw() -> void:
 				Vector2(r[0] * G.TILE, r[1] * G.TILE),
 				Vector2((r[2] - r[0] + 1) * G.TILE, (r[3] - r[1] + 1) * G.TILE))
 			draw_rect(rect, _color_for(pass_kind))
+	# Cover sits on top of the floor it was punched out of.
+	for o in G.OBSTACLES:
+		draw_rect(Rect2(
+			Vector2(o[0] * G.TILE, o[1] * G.TILE),
+			Vector2((o[2] - o[0] + 1) * G.TILE, (o[3] - o[1] + 1) * G.TILE)),
+			G.COL_WALL.lightened(0.10))
 	# Faint tile grid for readability.
 	var grid := Color(0, 0, 0, 0.10)
 	for x in range(0, G.MAP_W + 1):

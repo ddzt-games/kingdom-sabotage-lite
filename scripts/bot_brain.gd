@@ -13,6 +13,7 @@ var mm                      # MatchManager
 var mode := "attack"
 var target_royal := 0
 var post := Vector2.ZERO
+var post_look := Vector2.ZERO
 var lane_via := -1
 
 var path := []
@@ -23,6 +24,12 @@ var last_pos := Vector2.ZERO
 var jitter := Vector2.ZERO
 var jitter_t := 0.0
 var seen := []              # enemies with line of sight, refreshed on think
+var channelling := false    # holding the objective: do not cast (issue #3)
+var idle := false
+var scan_t := 0.0
+var base_facing := Vector2.RIGHT
+var alert_dir := Vector2.ZERO
+var alert_t := 0.0
 
 func setup_attacker(player, manager) -> void:
 	p = player
@@ -39,7 +46,9 @@ func setup_defender(player, manager, slot: int) -> void:
 	mode = "defend"
 	target_royal = slot % 2            # two bots per royal
 	lane_via = -1
-	post = G.tile_px(G.HOLD_POSTS[target_royal][int(slot / 2.0) % 2])
+	var hp: Array = G.HOLD_POSTS[target_royal][int(slot / 2.0) % 2]
+	post = G.tile_px([hp[0], hp[1]])
+	post_look = G.tile_px([hp[2], hp[3]])
 	_reset_nav()
 
 func _reset_nav() -> void:
@@ -49,6 +58,10 @@ func _reset_nav() -> void:
 	stuck_t = 0.0
 	jitter_t = 0.0
 	seen = []
+	channelling = false
+	idle = false
+	scan_t = 0.0
+	alert_t = 0.0
 	last_pos = p.global_position if p != null else Vector2.ZERO
 
 # -----------------------------------------------------------------------------
@@ -63,8 +76,24 @@ func tick(delta: float) -> void:
 		think_t = THINK_DT
 		_think()
 	_steer(delta)
-	_update_channel()       # may override bot_dir to stand still and cast
+	if alert_t > 0.0:
+		# Shot from outside the cone: turn and look, the way a person would.
+		alert_t -= delta
+		p.facing = alert_dir
+		base_facing = alert_dir
+	_update_channel(delta)  # may override bot_dir to stand still and cast
 	_fight()
+
+## Called by MatchManager when this bot takes a hit, so a narrow cone does not
+## make bots free kills from behind.
+func alert(from_pos: Vector2) -> void:
+	if p == null:
+		return
+	var d: Vector2 = from_pos - p.global_position
+	if d.length() > 1.0:
+		alert_dir = d.normalized()
+		alert_t = 1.6
+		think_t = 0.0          # re-scan immediately with the new facing
 
 func _royal_pos(i: int) -> Vector2:
 	return mm.m.royals[i].global_position
@@ -77,15 +106,17 @@ func _goal_pos() -> Vector2:
 	return post
 
 func _think() -> void:
+	# Issue #4: bots run on the host, so their vision is real regardless of the
+	# client-side fog. Same cone, same range, same walls as a human.
 	seen = []
 	for e in mm.m.players.values():
-		if e.team != p.team and e.alive \
-				and mm.m.map.has_los(p.global_position, e.global_position):
+		if e.team != p.team and e.alive and mm.m.sees(p, e.global_position):
 			seen.append(e)
 	if mode == "defend" and mm.poison_active and mm.poison_royal != target_royal:
 		# Rotate to whichever royal is actually in trouble.
 		target_royal = mm.poison_royal
 		post = _royal_pos(target_royal)
+		post_look = Vector2.ZERO
 		path = []
 	if path.is_empty() or path_i >= path.size():
 		_repath()
@@ -110,18 +141,18 @@ func _repath() -> void:
 func _steer(delta: float) -> void:
 	var goal := _goal_pos()
 	if p.global_position.distance_to(goal) <= HOLD_DIST:
-		p.bot_dir = Vector2.ZERO
+		_hold(delta)
 		return
 	if path_i >= path.size():
 		_repath()
 	if path.is_empty():
-		p.bot_dir = Vector2.ZERO
+		_hold(delta)
 		return
 	var wp: Vector2 = path[min(path_i, path.size() - 1)]
 	if p.global_position.distance_to(wp) <= ARRIVE_DIST:
 		path_i += 1
 		if path_i >= path.size():
-			p.bot_dir = Vector2.ZERO
+			_hold(delta)
 			return
 		wp = path[path_i]
 	var dir: Vector2 = (wp - p.global_position).normalized()
@@ -143,12 +174,31 @@ func _steer(delta: float) -> void:
 		path_i = min(path_i + 1, path.size() - 1)
 
 	p.bot_dir = dir
+	idle = false
 	if dir != Vector2.ZERO:
 		p.facing = dir
 
+## Standing still with a 110-degree cone would leave a bot staring at one wall
+## forever, so sweep. Defenders anchor the sweep facing away from their royal,
+## which is where attackers come from.
+func _hold(delta: float) -> void:
+	p.bot_dir = Vector2.ZERO
+	if not idle:
+		idle = true
+		scan_t = 0.0
+		base_facing = p.facing
+		if mode == "defend" and post_look != Vector2.ZERO:
+			var out: Vector2 = post_look - p.global_position
+			if out.length() > 8.0:
+				base_facing = out.normalized()
+		if base_facing == Vector2.ZERO:
+			base_facing = Vector2.RIGHT
+	scan_t += delta
+	p.facing = base_facing.rotated(sin(scan_t * 1.3) * 0.9)
+
 # -----------------------------------------------------------------------------
 
-func _update_channel() -> void:
+func _update_channel(delta: float) -> void:
 	var want := false
 	var royal = mm.m.royals[target_royal]
 	if p.global_position.distance_to(royal.global_position) <= G.INTERACT_RADIUS * 0.9:
@@ -162,11 +212,14 @@ func _update_channel() -> void:
 		else:
 			want = mm.poison_active and mm.poison_royal == target_royal
 	mm.set_channel_input(p.slot_id, want)
+	channelling = want
 	if want:
-		p.bot_dir = Vector2.ZERO
+		_hold(delta)
 
 func _fight() -> void:
-	if p.cd > 0.0:
+	# Issue #3: casting would cancel the channel, so committing means holding
+	# fire. Without this, attacker bots cancel their own plants forever.
+	if p.cd > 0.0 or channelling:
 		return
 	var ab: Dictionary = G.ABILITIES[p.role]
 	if ab["kind"] == "heal":

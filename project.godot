@@ -10,6 +10,7 @@ config/features=PackedStringArray("4.2", "GL Compatibility")
 
 [autoload]
 
+Dbg="*res://scripts/dbg.gd"
 G="*res://scripts/game.gd"
 Net="*res://scripts/net.gd"
 

@@ -151,6 +151,11 @@ func on_round_start() -> void:
 func _process(delta: float) -> void:
 	if mm == null:
 		return
+	Dbg.begin("hud")
+	_tick(delta)
+	Dbg.end("hud")
+
+func _tick(delta: float) -> void:
 	_banner_t = max(0.0, _banner_t - delta)
 	_update_top()
 	_update_banner()
@@ -276,12 +281,17 @@ func _draw_ability() -> void:
 		var pct: float = me.cd / float(ab["cd"])
 		_ability.draw_arc(c, r - 5.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - pct),
 			28, Color(0.5, 0.8, 1.0, 0.9), 5.0)
-	_ability.draw_string(ThemeDB.fallback_font, c + Vector2(-6, 6),
-		G.ROLE_LETTERS[me.role], HORIZONTAL_ALIGNMENT_LEFT, -1, 17,
-		Color(1, 1, 1, 1.0 if ready else 0.5))
+	# Same silhouette the player wears, so the mapping is learned once (issue #1).
+	var shape := G.role_polygon(me.role, 11.0)
+	var pts := PackedVector2Array()
+	for v in shape:
+		pts.append(v + c)
+	var tint := Color(1, 1, 1, 1.0 if ready else 0.45)
+	_ability.draw_colored_polygon(pts, G.TEAM_COLORS[me.team] * tint)
+	G.draw_role_mark(_ability, me.role, c, 11.0, Color(0, 0, 0, 0.5))
 	_ability.draw_string(ThemeDB.fallback_font, Vector2(50, -4),
-		"%s  [Q]" % ab["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14,
-		Color(1, 1, 1, 0.9))
+		"%s  \u2014  %s  [Q]" % [G.ROLE_NAMES[me.role], ab["name"]],
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.9))
 	_ability.draw_string(ThemeDB.fallback_font, Vector2(50, 14),
 		"%.1fs cooldown" % float(ab["cd"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
 		Color(1, 1, 1, 0.55))

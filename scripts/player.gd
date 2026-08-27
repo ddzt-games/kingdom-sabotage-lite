@@ -20,7 +20,10 @@ var channel_t := 0.0
 var channel_total := 1.0
 var channel_input := false
 
-var net_pos := Vector2.ZERO
+var net_pos := Vector2.ZERO   # newest snapshot
+var net_prev := Vector2.ZERO  # where we were when it arrived
+var _net_t := 0.0             # seconds since that snapshot
+var _net_span := 1.0 / 30.0   # seconds the previous snapshot gap actually took
 var bot = null                # BotBrain, host only
 var bot_dir := Vector2.ZERO   # host-side desired movement for bots
 var last_pos := Vector2.ZERO
@@ -46,8 +49,7 @@ func _ready() -> void:
 	circle.radius = G.PLAYER_RADIUS
 	shape.shape = circle
 	add_child(shape)
-	net_pos = global_position
-	last_pos = global_position
+	teleport(global_position)
 	z_index = 5
 
 func is_local() -> bool:
@@ -57,6 +59,12 @@ func team_color() -> Color:
 	return G.TEAM_COLORS[team]
 
 func _physics_process(delta: float) -> void:
+	# Wrapper only, so the early returns inside _tick() cannot skip the timer.
+	var t0 := Time.get_ticks_usec()
+	_tick(delta)
+	Dbg.add_us("player-phys", Time.get_ticks_usec() - t0)
+
+func _tick(delta: float) -> void:
 	if cd > 0.0:
 		cd = max(0.0, cd - delta)
 	_flash = max(0.0, _flash - delta * 4.0)
@@ -76,13 +84,52 @@ func _physics_process(delta: float) -> void:
 		velocity = bot_dir * G.MOVE_SPEED
 		move_and_slide()
 	else:
-		global_position = global_position.lerp(net_pos, min(1.0, delta * 18.0))
+		_interpolate(delta)
 
 	if multiplayer.is_server():
 		moved_recently = global_position.distance_to(last_pos) > 1.5
 		last_pos = global_position
 
 	queue_redraw()
+
+## Hard reset of both the simulated and the interpolated position. Round starts
+## and spawns must not be smoothed across — that draws everyone sliding to their
+## spawn point through the walls.
+func teleport(pos: Vector2) -> void:
+	global_position = pos
+	net_pos = pos
+	net_prev = pos
+	last_pos = pos
+	_net_t = 0.0
+
+## A snapshot arrived for somebody else. Blend from wherever we are now toward
+## it rather than restarting from the old snapshot, so a late packet stretches
+## the motion instead of snapping it backwards.
+func push_net_pos(pos: Vector2, ang: float) -> void:
+	net_prev = global_position
+	net_pos = pos
+	facing = Vector2.from_angle(ang)
+	# Blend across the gap we actually measured, not the one we hoped for.
+	_net_span = clampf(_net_t, 0.02, 0.25)
+	_net_t = 0.0
+
+## Constant-velocity interpolation across the measured snapshot gap. The old
+## `lerp(net_pos, delta * 18)` was an exponential chase: it never arrived, so
+## remote players permanently trailed where the host said they were and you
+## swung at ghosts. This one lands on the target exactly as the next snapshot
+## is due.
+##
+## Deliberately no extrapolation past the last snapshot: the host runs this same
+## path for remote humans, so anything we invent here becomes an authoritative
+## position that nobody actually reported.
+func _interpolate(delta: float) -> void:
+	_net_t += delta
+	if _net_t > 0.5:
+		# Way past due — the connection hiccuped. Snap; smoothing a gap this
+		# large just draws a long confident lie.
+		global_position = net_pos
+		return
+	global_position = net_prev.lerp(net_pos, clampf(_net_t / _net_span, 0.0, 1.0))
 
 func _local_move(delta: float) -> void:
 	var dir := Vector2.ZERO
@@ -103,6 +150,8 @@ func set_channel(on: bool) -> void:
 	if channel_input == on:
 		return
 	channel_input = on
+	if is_local():
+		Dbg.ev("chan", "input", {"on": on})
 	var mm := get_tree().root.get_node_or_null("Match/MatchManager")
 	if mm == null:
 		return
@@ -121,8 +170,12 @@ func play_heal() -> void:
 	_heal_fx = 1.0
 
 func _draw() -> void:
+	var t0 := Time.get_ticks_usec()
+	_paint()
+	Dbg.add_us("player-draw", Time.get_ticks_usec() - t0)
+
+func _paint() -> void:
 	var font := ThemeDB.fallback_font
-	var fsize := 12
 
 	if not alive:
 		draw_circle(Vector2.ZERO, G.PLAYER_RADIUS, Color(0.25, 0.25, 0.28, 0.45))
@@ -137,8 +190,13 @@ func _draw() -> void:
 	var body := team_color()
 	if _flash > 0.0:
 		body = body.lerp(Color.WHITE, _flash * 0.8)
-	draw_circle(Vector2.ZERO, G.PLAYER_RADIUS, body)
-	draw_arc(Vector2.ZERO, G.PLAYER_RADIUS, 0, TAU, 24, Color(0, 0, 0, 0.75), 2.0)
+	# Shape carries the class, colour carries the team (issue #1).
+	var shape := G.role_polygon(role, G.PLAYER_RADIUS)
+	draw_colored_polygon(shape, body)
+	var outline := shape.duplicate()
+	outline.append(shape[0])
+	draw_polyline(outline, Color(0, 0, 0, 0.8), 2.0)
+	G.draw_role_mark(self, role, Vector2.ZERO, G.PLAYER_RADIUS, Color(0, 0, 0, 0.45))
 
 	# Facing nub.
 	draw_line(facing * (G.PLAYER_RADIUS - 2.0), facing * (G.PLAYER_RADIUS + 8.0),
@@ -149,10 +207,6 @@ func _draw() -> void:
 		var half := deg_to_rad(G.ABILITIES[G.Role.KNIGHT]["arc_deg"])
 		draw_arc(Vector2.ZERO, G.ABILITIES[G.Role.KNIGHT]["max_range"],
 			a - half, a + half, 16, Color(1, 1, 0.8, _swing), 4.0)
-
-	var letter: String = G.ROLE_LETTERS[role]
-	draw_string(font, Vector2(-4, 5), letter, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		fsize + 2, Color(0, 0, 0, 0.85))
 
 	# HP bar.
 	var w := 30.0
