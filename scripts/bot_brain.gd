@@ -202,15 +202,21 @@ func _update_channel(delta: float) -> void:
 	var want := false
 	var royal = mm.m.royals[target_royal]
 	if p.global_position.distance_to(royal.global_position) <= G.INTERACT_RADIUS * 0.9:
+		var contested := false
+		for e in seen:
+			if e.global_position.distance_to(p.global_position) < CONTEST_DIST:
+				contested = true
+				break
 		if mode == "attack":
-			var contested := false
-			for e in seen:
-				if e.global_position.distance_to(p.global_position) < CONTEST_DIST:
-					contested = true
-					break
 			want = royal.alive and not mm.poison_active and not contested
 		else:
-			want = mm.poison_active and mm.poison_royal == target_royal
+			# Clear the site before rescuing — a channelling bot holds fire
+			# (issue #3), so starting with an attacker in sight is suicide.
+			# Stick the rescue anyway once the poison timer leaves no time
+			# for a second attempt.
+			var desperate: bool = mm.poison_timer < G.RESCUE_TIME + 1.5
+			want = mm.poison_active and mm.poison_royal == target_royal \
+				and (not contested or desperate)
 	mm.set_channel_input(p.slot_id, want)
 	channelling = want
 	if want:
